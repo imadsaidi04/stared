@@ -10,7 +10,8 @@ set(PYBIND11_FINDPYTHON ON)
 find_package(pybind11 CONFIG REQUIRED)
 
 # Pure C++ core (no Python dependency), so it can be tested on its own later.
-add_library(recsys_lib STATIC src/recommender.cpp)
+add_library(recsys_lib STATIC src/recommender.cpp src/learner.cpp)
+set_target_properties(recsys_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(recsys_lib PUBLIC include)
 
 # The Python extension module that Django imports.

@@ -18,6 +18,7 @@ Outputs go to ml/models/ (gitignored).
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -79,6 +80,29 @@ def baseline_predict(
     return preds
 
 
+def load_hourly() -> pd.DataFrame:
+    """Wait history from Neon; the local parquet file if Neon is unavailable."""
+    try:
+        import psycopg
+        from dotenv import load_dotenv
+
+        load_dotenv(REPO_ROOT / ".env")
+        columns = ["airport", "terminal", "queue_type", "date", "hour_of_day", "day_of_week",
+                   "avg_wait", "p50_wait", "p75_wait", "p95_wait", "max_wait", "n_samples"]
+        with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=20) as connection:
+            rows = connection.execute(
+                f"select {', '.join(columns)} from reference_hourlywait order by id"
+            ).fetchall()
+        if rows:
+            df = pd.DataFrame(rows, columns=columns)
+            df["hour_et"] = pd.to_datetime(df.pop("date")) + pd.to_timedelta(df["hour_of_day"], unit="h")
+            print(f"loaded {len(df):,} rows from Neon")
+            return df
+    except Exception as exc:  # report the kind only; messages can contain the host
+        print(f"Neon unavailable ({type(exc).__name__}); reading {DATA_PATH.name}")
+    return pd.read_parquet(DATA_PATH)
+
+
 def add_lane(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["lane"] = df["airport"] + "|" + df["terminal"] + "|" + df["queue_type"]
@@ -86,7 +110,7 @@ def add_lane(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    raw = pd.read_parquet(DATA_PATH)
+    raw = load_hourly()
     df = add_lane(raw)
     df["hour_et"] = pd.to_datetime(df["hour_et"])
 

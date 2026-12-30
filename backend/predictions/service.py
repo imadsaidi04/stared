@@ -25,8 +25,11 @@ from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 import pandas as pd
+from django.db import DatabaseError
 
 from predictions.features import AIRPORT_TZ, build_features, to_dataset_hour
+from recommendations.learning import context_key, current_learner
+from recommendations.models import Trip
 from recommendations.services import rank_candidates
 
 ARTIFACT_PATH = Path(__file__).resolve().parents[2] / "ml" / "models" / "wait_models.joblib"
@@ -47,6 +50,9 @@ TIMING_CHECK_HOURS = 2  # the leave-by estimate uses the wait this long before d
 EARLIER_HOURS = 3  # how much earlier the best-time suggestion may go
 
 
+DNN_PATH = ARTIFACT_PATH.parent / "dnn.joblib"
+
+
 class UnknownAirport(ValueError):
     pass
 
@@ -54,6 +60,32 @@ class UnknownAirport(ValueError):
 @lru_cache(maxsize=1)
 def load_artifact() -> dict:
     return joblib.load(ARTIFACT_PATH)
+
+
+@lru_cache(maxsize=1)
+def load_dnn() -> dict | None:
+    """The deep network, only if it beat the baseline when it was trained."""
+    if not DNN_PATH.exists():
+        return None
+    artifact = joblib.load(DNN_PATH)
+    return artifact if artifact["serving"] == "dnn" else None
+
+
+def serving_kind() -> str:
+    return "dnn" if load_dnn() else load_artifact()["serving"]
+
+
+def _save_trip(user_id, airport, departure, **fields) -> str | None:
+    """Remember the trip for later feedback. Planning still works if this fails."""
+    try:
+        trip = Trip.objects.filter(user_id=user_id, airport=airport, departure=departure).first()
+        if trip is None:
+            trip = Trip.objects.create(user_id=user_id, airport=airport, departure=departure, **fields)
+        elif not hasattr(trip, "feedback"):
+            Trip.objects.filter(pk=trip.pk).update(**fields)
+        return str(trip.pk)
+    except DatabaseError:
+        return None
 
 
 def available_airports() -> list[str]:
@@ -105,6 +137,14 @@ def forecast_day(airport: str, queue: str, local_date: date) -> pd.DataFrame:
     frame = pd.DataFrame(rows)
     frame["lane"] = frame["airport"] + "|" + frame["terminal"] + "|" + frame["queue_type"]
 
+    dnn = load_dnn()
+    if dnn:
+        from predictions.dnn import predict  # imports torch only when needed
+
+        values = predict(dnn, frame)
+        for i, q in enumerate(artifact["quantiles"]):
+            frame[f"q{q}"] = values[:, i]
+        return frame
     for q in artifact["quantiles"]:
         if artifact["serving"] == "model":
             X = build_features(frame, artifact["categories"])
@@ -140,6 +180,7 @@ def plan_trip(
     international: bool,
     flexible_time: bool,
     drive_minutes: int,
+    user_id: str | None = None,
 ) -> dict:
     if airport not in available_airports():
         raise UnknownAirport(f"No wait-time data for {airport}.")
@@ -186,8 +227,20 @@ def plan_trip(
         else 0.0
     )
 
+    # Adjust for what travelers have reported (zero until there is feedback).
+    learner = current_learner()
+    user = str(user_id) if user_id else ""
+    context = context_key(airport, queue, requested_hour)
+    adjust = learner.wait_adjustment(user, context)
+    offset = learner.buffer_offset(context)
+    base_typical = float(typical[requested_hour])
+    base_planning = float(planning[requested_hour])
+    wait_typical = max(0.0, base_typical + adjust)
+    wait_planning = max(wait_typical, base_planning + adjust + offset)
+    wait_bad = max(wait_planning, float(bad_day[requested_hour]) + adjust)
+
     # 3. Leave-by time, from the departure time backwards.
-    wait_at_check = float(planning[requested_hour])
+    wait_at_check = wait_planning
     security_done_by = departure_local - timedelta(minutes=ASSUMPTIONS["gate_buffer_min"])
     security_start = (
         security_done_by
@@ -210,9 +263,6 @@ def plan_trip(
     leave_home_by = arrive_airport_by - timedelta(minutes=drive_minutes)
 
     # 4. Candidate recommendations, each with minutes at stake.
-    wait_typical = float(typical[requested_hour])
-    wait_planning = float(planning[requested_hour])
-    wait_bad = float(bad_day[requested_hour])
     buffer_minutes = max(1.0, wait_bad - wait_planning)
 
     candidates = [
@@ -266,6 +316,9 @@ def plan_trip(
     if flexible_time:
         trip_tags.append("flexible-time")
 
+    for candidate in candidates:
+        candidate["impact"] *= learner.tip_weight(user, candidate["id"])
+
     ranked = rank_candidates(candidates, trip_tags, top_k=10)
     labels = {c["id"]: c["label"] for c in candidates}
     recommendations = [
@@ -283,12 +336,28 @@ def plan_trip(
         for hour, row in hourly_waits.iterrows()
     ]
 
+    trip_id = None
+    if user_id:
+        trip_id = _save_trip(
+            user_id, airport, departure_local,
+            queue=queue, local_date=local_date, security_hour=requested_hour,
+            base_typical=base_typical, base_planning=base_planning,
+            shown_typical=wait_typical, shown_planning=wait_planning,
+            tips=[r["id"] for r in recommendations],
+        )
+
     return {
+        "trip_id": trip_id,
+        "learning": {
+            "reports": learner.reports,
+            "adjust_min": round(adjust, 1),
+            "buffer_min": offset,
+        },
         "airport": airport,
         "departure_local": departure_local.isoformat(),
         "queue": queue,
         "security_hour": requested_hour,
-        "serving": load_artifact()["serving"],
+        "serving": serving_kind(),
         "data_through": load_artifact()["data_through"],
         "forecast": {
             "typical_min": round(wait_typical, 1),

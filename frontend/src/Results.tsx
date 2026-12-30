@@ -25,6 +25,9 @@ export default function Results({ plan }: { plan: Plan }) {
           <div>
             <p>{AIRPORT_NAMES[plan.airport] ?? plan.airport} ({plan.airport}), {formatDay(plan.departure_local)}</p>
             <h2 id="answer-title">Leave home by {formatClock(leave.leave_home_by)}</h2>
+            {(Math.abs(plan.learning.adjust_min) >= 1 || plan.learning.buffer_min !== 0) && (
+              <p>Adjusted using traveler feedback.</p>
+            )}
           </div>
           <dl>
             <div><dt>Typical wait</dt><dd>{Math.round(plan.forecast.typical_min)} <small>min</small></dd></div>

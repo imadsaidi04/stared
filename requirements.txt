@@ -9,5 +9,6 @@ pybind11
 pandas
 pyarrow
 scikit-learn
+torch
 joblib
 holidays

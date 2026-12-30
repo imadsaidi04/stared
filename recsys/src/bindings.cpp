@@ -5,6 +5,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include "recsys/learner.hpp"
 #include "recsys/recommender.hpp"
 
 namespace py = pybind11;
@@ -44,4 +45,17 @@ PYBIND11_MODULE(recsys_core, m) {
         },
         py::arg("catalog"), py::arg("trip_tags"), py::arg("top_k") = 5,
         "Rank catalog items ({'id', 'tags', 'impact'} dicts) for trip_tags.");
+
+    py::class_<recsys::MatrixFactorization>(m, "MatrixFactorization")
+        .def(py::init<int, int, double, double>(), py::arg("factors") = 4,
+             py::arg("epochs") = 200, py::arg("rate") = 0.02, py::arg("reg") = 0.1)
+        .def("fit", &recsys::MatrixFactorization::fit)
+        .def("predict", &recsys::MatrixFactorization::predict)
+        .def("support", &recsys::MatrixFactorization::support);
+
+    py::class_<recsys::BufferBandit>(m, "BufferBandit")
+        .def(py::init<>())
+        .def("update", &recsys::BufferBandit::update)
+        .def("offset", &recsys::BufferBandit::offset)
+        .def("samples", &recsys::BufferBandit::samples);
 }

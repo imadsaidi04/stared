@@ -6,6 +6,7 @@ export type Plan = {
   queue: 'standard' | 'precheck'
   security_hour: number
   serving: string
+  learning: { reports: number; adjust_min: number; buffer_min: number }
   data_through: string
   forecast: { typical_min: number; planning_min: number; bad_day_min: number }
   leave_by: { leave_home_by: string; arrive_airport_by: string; security_start: string }

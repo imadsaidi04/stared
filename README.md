@@ -44,7 +44,7 @@ cd recsys
 cmake -S . -B build -DPython_EXECUTABLE="$(cd .. && pwd)/.venv/bin/python" \
       -Dpybind11_DIR="$(../.venv/bin/python -m pybind11 --cmakedir)" \
       -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build   # also builds the learner
 cd ..
 
 # 4. Database: create tables and load the Excel workbook
@@ -63,10 +63,34 @@ cd frontend && npm install && npm run dev         # UI on :5173
 | GET | `/api/reference/rows/` | All Excel rows; add `?sheet=Table3` to filter |
 | POST | `/api/recommendations/` | Body `{"trip_tags": [...], "top_k": 5}` returns ranked items |
 
-## Not built yet
+## Predictions and learning
 
-- Real airport wait-time data and the ML model (the workbook is transportation
-  methodology data, not wait times).
-- A database table for the item catalog (currently hard-coded in
-  `backend/recommendations/services.py`).
-- Auth, deployment, and tests beyond the smoke checks.
+```bash
+.venv/bin/python ml/train.py       # baseline tables and gradient-boosted model
+.venv/bin/python ml/train_dnn.py   # deep network; add --no-feedback to ignore reports
+```
+
+Download `data/hourly/hourly.parquet` from the Hugging Face dataset
+`digitalhen/us-airport-wait-times` (CC BY 4.0) to `data/hourly.parquet` first.
+Restart Django after retraining.
+
+| Piece | Where | When it updates |
+|---|---|---|
+| Deep network (future-date quantiles) | `backend/predictions/dnn.py` | when you run `train_dnn.py` |
+| Collaborative filtering and bandit | `recsys/src/learner.cpp` | on the next plan after new feedback |
+
+Feedback: `GET /api/trips/?user_id=`, `POST /api/feedback/` (only after departure).
+Tests: `.venv/bin/python backend/manage.py test recommendations` (run `ml/train.py` first).
+
+## Data in Neon
+
+Excel rows, wait history, model files and scores, the tip catalog, trips and
+feedback are all stored in Neon. Training reads the history from Neon and falls
+back to the local file. After retraining, upload the new model files with
+`.venv/bin/python backend/manage.py sync_neon`. The app loads models from
+`ml/models/`; the database copies are backups.
+
+## Limits
+
+- Less than a year of data, so seasonal and far-future predictions are weak.
+- Feedback is anonymous and unverified. Add rate limits and accounts before deploying publicly.

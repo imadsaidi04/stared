@@ -5,20 +5,12 @@ the scoring can be swapped without touching the API.
 """
 
 from recommendations import recsys_core
-
-# Placeholder catalog. Later this will come from a database table.
-PLACEHOLDER_CATALOG = [
-    {"id": "liquids-bag", "tags": ["liquids", "carry-on"]},
-    {"id": "passport", "tags": ["international"]},
-    {"id": "medication", "tags": ["medical", "carry-on"]},
-    {"id": "laptop-out", "tags": ["electronics", "carry-on"]},
-    {"id": "checked-bag-labels", "tags": ["checked-bag"]},
-]
-
+from recommendations.models import CatalogItem
 
 def get_recommendations(trip_tags: list[str], top_k: int = 5) -> list[dict]:
     """Return ranked catalog items for a trip, e.g. [{"id": ..., "score": ...}]."""
-    return recsys_core.recommend(PLACEHOLDER_CATALOG, trip_tags, top_k)
+    catalog = [{"id": i.key, "tags": i.tags} for i in CatalogItem.objects.order_by("id")]
+    return recsys_core.recommend(catalog, trip_tags, top_k)
 
 
 def rank_candidates(candidates: list[dict], trip_tags: list[str], top_k: int = 5) -> list[dict]:

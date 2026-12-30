@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AIRPORT_NAMES } from './airports'
+import PastTrips from './PastTrips'
 import type { Plan } from './plan'
 import Results from './Results'
 import Scene from './Scene'
@@ -22,7 +23,18 @@ function tomorrowMorning() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`
 }
 
+/** Anonymous id so your trips and feedback stay yours on this browser. */
+function loadUserId() {
+  let id = localStorage.getItem('userId')
+  if (!id) {
+    id = crypto.randomUUID()
+    localStorage.setItem('userId', id)
+  }
+  return id
+}
+
 export default function App() {
+  const [userId] = useState(loadUserId)
   const [airports, setAirports] = useState<string[]>([])
   const [airport, setAirport] = useState('')
   const [departure, setDeparture] = useState(tomorrowMorning)
@@ -63,7 +75,7 @@ export default function App() {
       const response = await fetch('/api/plan/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ airport, departure, drive_minutes: Number(drive), ...options }),
+        body: JSON.stringify({ airport, departure, drive_minutes: Number(drive), user_id: userId, ...options }),
       })
       const data = await response.json().catch(() => null)
       if (!response.ok || !data) {
@@ -84,7 +96,7 @@ export default function App() {
         <Scene />
         <header className="wrap">
           <a className="brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32" />Airport security helper</a>
-          <nav><a href="#how">How it works</a></nav>
+          <nav><a href="#feedback">Give feedback</a><a href="#how">How it works</a></nav>
         </header>
         <main className="wrap hero-grid">
           <div className="intro">
@@ -126,23 +138,26 @@ export default function App() {
 
       <div ref={results} tabIndex={-1} className="results">{plan && <Results plan={plan} />}</div>
 
+      <PastTrips userId={userId} airports={airports} refreshKey={plan} />
+
       <section className="band how" id="how">
         <div className="wrap">
           <h2>How it works</h2>
           <div className="how-grid">
             <div>
               <h3>Based on posted waits</h3>
-              <p>Estimates come from security waits that airports posted from April to December 2026. Posted waits are the airport's own estimates, so your line may differ.</p>
+              <p>A neural network estimates waits from what airports posted from April to December 2026. Posted waits are the airport's own estimates, so your line may differ.</p>
             </div>
             <div>
               <h3>Matched to your time</h3>
-              <p>We look at the same airport, weekday and hour, about two hours before you depart. Waits are averaged across terminals.</p>
+              <p>We predict for your airport, weekday and hour, about two hours before you depart. Waits are averaged across terminals.</p>
             </div>
             <div>
               <h3>Counted back from departure</h3>
               <p>We aim to have you through security 55 minutes before departure and allow 20 minutes from the curb to the line. Checked bags add an earlier cutoff: 60 minutes, or 90 for international.</p>
             </div>
           </div>
+          <p className="note">After your flight you can report your real wait. It is optional, stored under a random id rather than your name, and used to adjust later estimates.</p>
         </div>
       </section>
       <footer className="band">

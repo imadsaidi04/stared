@@ -25,6 +25,7 @@ class PlanRequestSerializer(serializers.Serializer):
     international = serializers.BooleanField(default=False)
     flexible_time = serializers.BooleanField(default=False)
     drive_minutes = serializers.IntegerField(min_value=0, max_value=300, default=45)
+    user_id = serializers.UUIDField(required=False)
 
 
 class PlanView(APIView):
@@ -50,6 +51,7 @@ class PlanView(APIView):
                 international=data["international"],
                 flexible_time=data["flexible_time"],
                 drive_minutes=data["drive_minutes"],
+                user_id=data.get("user_id"),
             )
         except UnknownAirport as exc:
             raise serializers.ValidationError({"airport": str(exc)}) from exc
