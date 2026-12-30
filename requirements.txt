@@ -1,0 +1,13 @@
+django>=5.1
+djangorestframework
+django-cors-headers
+dj-database-url
+psycopg[binary]
+python-dotenv
+openpyxl
+pybind11
+pandas
+pyarrow
+scikit-learn
+joblib
+holidays
